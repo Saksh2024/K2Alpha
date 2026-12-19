@@ -158,16 +158,9 @@ button:focus-visible, .row:focus-visible, textarea:focus-visible { outline: 2px 
   margin-top: 12px;
 }
 .demo .btns { margin: 8px 0 4px; }
+.split { margin-top: 12px; }
+.split tr.changed td { background: var(--warn-bg); color: var(--warn-fg); font-weight: 600; }
 .queue-state { font-size: 13px; margin-top: 6px; }
-.replayed {
-  margin-top: 8px;
-  border: 1px solid #c5ccd9;
-  background: #f7f8fb;
-  border-radius: 8px;
-  padding: 8px 12px;
-  font-size: 13px;
-}
-.replayed ul { list-style: none; margin-top: 4px; color: var(--muted); }
 .panel-label {
   font-size: 11px;
   letter-spacing: 0.06em;

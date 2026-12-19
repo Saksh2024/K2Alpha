@@ -53,6 +53,7 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
   const [blocked, setBlocked] = useState<Blocked | null>(null);
   const [draft, setDraft] = useState<Draft>({ status: "idle" });
   const [log, setLog] = useState<string[]>([]);
+  const [replayShown, setReplayShown] = useState(false); // the previous version in the split view was just replayed (and ignored)
 
   /** Higher versions the app already knows about but has not delivered yet. They block approving the lower version. */
   const pending = deliveries.filter((d) => queue[d.id] && d.version > queue[d.id].version);
@@ -61,6 +62,7 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
 
   function open(po: PO) {
     setViewed(po);
+    setReplayShown(false);
     setBlocked(null);
     setAskReason(false);
     setReason("");
@@ -128,6 +130,14 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
       setDraft({ status: "error", message: e instanceof Error ? e.message : "Draft unavailable." });
     }
   }
+
+  /** The version just before the one on screen, if any, for the split view. Only shown when the latest is on screen. */
+  const previous = viewed
+    ? [...initialPOs, ...deliveries]
+        .filter((p) => p.id === viewed.id && p.version < viewed.version)
+        .sort((a, b) => b.version - a.version)[0]
+    : undefined;
+  const isLatestView = viewed ? queue[viewed.id]?.version === viewed.version : false;
 
   const verdict = viewed ? recommend(viewed, quote) : null;
   const isHeld = viewed ? held.includes(viewed.id) : false;
@@ -255,6 +265,39 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
                 Source {viewed.source} · price confidence {viewed.confidence}
               </p>
 
+              {previous && isLatestView && (
+                <div className="split">
+                  <p className="panel-label">Version comparison · latest vs previous</p>
+                  <table className="compare">
+                    <thead>
+                      <tr>
+                        <th>Field</th>
+                        <th>
+                          v{previous.version} {replayShown ? "(replayed, ignored)" : "(previous)"}
+                        </th>
+                        <th>v{viewed.version} (latest)</th>
+                        <th>Quote</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <SplitRow label="SKU" prev={previous.sku} cur={viewed.sku} q={quote.sku} />
+                      <SplitRow label="Quantity" prev={previous.qty} cur={viewed.qty} q={quote.qty} />
+                      <SplitRow
+                        label="Unit price"
+                        prev={money(previous.unitPrice, quote.currency)}
+                        cur={money(viewed.unitPrice, quote.currency)}
+                        q={money(quote.unitPrice, quote.currency)}
+                        changed={previous.unitPrice !== viewed.unitPrice}
+                      />
+                    </tbody>
+                  </table>
+                  <p className="muted small">
+                    Highlighted rows changed between v{previous.version} and v{viewed.version}. Approve applies to v
+                    {viewed.version}, the version on screen.
+                  </p>
+                </div>
+              )}
+
               {viewed.id === "PO-009" && latestDelivery && v1Replay && (
                 <div className="demo">
                   <strong>Buyer deliveries (simulated)</strong>
@@ -264,8 +307,11 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
                     </button>
                     <button
                       onClick={() => {
-                        deliver(v1Replay, "Replay v1 delivery");
-                        open(v1Replay); // show the replayed v1 numbers in the details panel; the queue is unaffected
+                        deliver(v1Replay, "Replay v1 delivery"); // ignored by the queue
+                        // Never leave an outdated version on screen: switch to the latest, and show v1 beside it.
+                        const latest = queue[v1Replay.id];
+                        if (viewed && viewed.version !== latest.version) open(latest);
+                        setReplayShown(true);
                       }}
                     >
                       Replay v1 delivery
@@ -465,6 +511,30 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
         </table>
       </section>
     </main>
+  );
+}
+
+function SplitRow({
+  label,
+  prev,
+  cur,
+  q,
+  changed,
+}: {
+  label: string;
+  prev: string | number;
+  cur: string | number;
+  q: string | number;
+  changed?: boolean;
+}) {
+  const diff = changed ?? prev !== cur;
+  return (
+    <tr className={diff ? "changed" : ""}>
+      <td>{label}</td>
+      <td>{prev}</td>
+      <td>{cur}</td>
+      <td>{q}</td>
+    </tr>
   );
 }
 
