@@ -122,6 +122,7 @@ h2 { font-size: 15px; margin-bottom: 10px; }
 }
 .verdict.ok { background: var(--ok-bg); color: var(--ok-fg); }
 .verdict.warn { background: var(--warn-bg); color: var(--warn-fg); }
+.verdict .rule-line { margin-top: 6px; font-size: 13px; opacity: 0.9; }
 .note {
   font-size: 13px;
   background: #eef2fb;

@@ -227,12 +227,20 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
                 </div>
               )}
 
-              <div className={`verdict ${verdict.recommendation === "Needs review" ? "warn" : "ok"}`}>
-                <strong>{verdict.recommendation}</strong>
-                <span>{verdict.reason}</span>
-              </div>
-              {isHeld && (
-                <p className="note">This PO was placed in manual review by the operator, whatever the rule says.</p>
+              {isHeld ? (
+                // A held PO leads with the hold. The rule's verdict is still shown, but as secondary text.
+                <div className="verdict warn">
+                  <strong>In manual review</strong>
+                  <span>The operator is holding this PO for review, whatever the rule says.</span>
+                  <span className="rule-line">
+                    Rule recommendation: <strong>{verdict.recommendation}</strong>. {verdict.reason}
+                  </span>
+                </div>
+              ) : (
+                <div className={`verdict ${verdict.recommendation === "Needs review" ? "warn" : "ok"}`}>
+                  <strong>{verdict.recommendation}</strong>
+                  <span>{verdict.reason}</span>
+                </div>
               )}
               {lowConfidenceScan && (
                 <p className="note">
