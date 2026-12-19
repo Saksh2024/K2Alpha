@@ -1,0 +1,74 @@
+# PO review
+
+A one-screen app for checking purchase orders (POs) against an approved quote. Built with Next.js (App Router, TypeScript).
+
+An operator opens a PO from the queue, compares it with the quote, sees the rule's recommendation and reason, handles a mid-review correction (PO-009), compares two auto-clear rules, and can draft a follow-up note with an LLM.
+
+## Run it
+
+```
+npm install
+cp .env.example .env.local     # then put your Groq key in .env.local
+npm run dev                    # http://localhost:3000
+npm test                       # logic tests
+```
+
+`GROQ_API_KEY` is read only on the server (`src/app/api/draft/route.ts`). Without it the app still works; Draft follow-up shows "Draft unavailable". `GROQ_MODEL` is optional and overrides the default model (`openai/gpt-oss-20b`).
+
+## Layout
+
+```
+src/app/page.tsx            server component: scores the rules, passes only the counts to the client
+src/app/ReviewApp.tsx       the one-screen UI
+src/app/api/draft/route.ts  server-side LLM endpoint (Groq)
+src/logic/                  versions.ts, rules.ts, evaluate.ts: pure functions, no UI, with tests
+data/                       quote.json, purchase-orders.json, verified-outcomes.json
+.env.example                GROQ_API_KEY=your-key-here
+```
+
+Verified outcomes live in their own file. They are read only by `evaluate.ts` on the server, to score rules. The rules, the UI and the LLM prompt never see them.
+
+## The two rules, and the choice
+
+| Rule | Auto-clears / total | Incorrect / auto-clears | Scans: auto-clears / total | Scans: incorrect / auto-clears |
+|---|---|---|---|---|
+| 1. Exact match on SKU, qty and unit price | 4/8 | 1/4 | 3/4 | 1/3 |
+| 2. Rule 1 and the source is Digital | 1/8 | 0/1 | 0/4 | N/A |
+
+**Active rule: Rule 2 ("Exact match + Digital only").** The queue uses it and the UI names it.
+
+Why not Rule 1: it clears PO-006, a scan that reads exactly like PO-005 (A100, 10, 1,300, confidence 0.98) but whose real price was 1,800. Nothing the system can see tells those two apart, so any rule that clears scans will clear PO-006. The assignment says scans can be wrong even when confidence is high, and an auto-cleared price error is only found after the order is placed.
+
+Why not a confidence threshold: PO-006 is wrong at 0.98 and PO-007 is right at 0.62. A threshold that blocks 006 also blocks 005 and 007, so it is Rule 2 with an arbitrary number in it. For reference, "exact match and confidence >= 0.90" scores 3/8 clears, 1/3 incorrect, scans 2/4 and 1/2, which is worse than Rule 2.
+
+The cost: no scan is ever auto-cleared, so scans always take a human check. That trade is deliberate.
+
+## Review flow
+
+"Needs review" is the rule's label. Approve is the final step, after the operator has cross-checked the PO:
+
+1. Draft follow-up is available on any Needs-review PO. The note names the fields that differ and says what to do next. For a digital mismatch it says to contact the buyer. For a low-confidence scan (price confidence below 0.90) it also says to check the original scan before contacting the buyer.
+2. The operator confirms the follow-up is done: "I checked the original scan" (scans), "I confirmed the discrepancy with the buyer" (digital; unlocks once a draft has been requested), or "I completed the manual review" (PO-009).
+3. Approve then asks for a short review note recording what was found.
+
+The confirmation and the note are enforced in `approve()` in `src/logic/versions.ts`, not only by disabled buttons. The 0.90 low-confidence cut-off only changes the draft wording. No rule uses confidence.
+
+## PO-009 correction
+
+PO-009 v1 starts in manual review. Open it, click **Deliver v2**, then try to approve from the v1 view. The approval is rejected in the logic, which returns the diff (Quantity 10 → 12) and the UI offers **Open v2**. **Replay v1 delivery** is ignored. The queue keeps one PO-009, with v2 current.
+
+- The queue is keyed by PO id. A delivery replaces the current entry only if its version is higher.
+- `approve()` compares the version the operator is viewing with the current version. The check runs before any other approval check.
+- The open view is a snapshot and never refreshes by itself.
+
+## Draft follow-up
+
+`POST /api/draft` takes the PO and the quote, rebuilds those fields from a whitelist, adds the rule's reason and the list of differing fields, and calls Groq server-side. The result goes into an editable text box. Any failure (missing key, network, model error) returns an error and the UI shows "Draft unavailable". The review keeps working, and the confirmation unlocks anyway so the operator is not blocked by a model outage.
+
+## State
+
+PO state (queue, approvals, review notes) is held in the browser and resets on refresh, as the assignment allows. The approve step does not call any backend.
+
+## Deployment
+
+Set `GROQ_API_KEY` as a Sensitive environment variable on Vercel before the deploy that needs it, and turn Deployment Protection off so the link opens without sign-in.
