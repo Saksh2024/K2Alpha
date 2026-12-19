@@ -72,6 +72,21 @@ PO-009 v1 starts in manual review. Open it, click **Deliver v2**, then try to ap
 
 PO state (queue, approvals, review notes) is held in the browser and resets on refresh, as the assignment allows. The approve step does not call any backend.
 
+## Design decisions beyond the assignment
+
+The assignment specifies the four parts. These are the choices I made where it was silent, and why.
+
+| Decision | Why |
+|---|---|
+| **Approve is gated** on a Needs-review PO: the operator ticks a confirmation, then writes a short review note. Both are enforced in `approve()`, not just by disabled buttons. | Without it, one click approves a PO with a visible mismatch and places a wrong order. The note records what was checked. |
+| **Draft follow-up is available at any time** on a Needs-review PO. For a digital mismatch the confirmation unlocks only after a draft has been requested (or the draft failed). | The assignment makes the draft the review aid. The failure case must not lock the operator out. |
+| **A known higher version blocks approving the lower one**, even before the "Deliver v2" button is pressed. Only the version on screen, and only if it is current, can be approved. | An operator must not approve v1 by mistake while a correction is waiting. The assignment only requires the block once v2 has been delivered. |
+| **A held PO leads with "In manual review"**; the rule's verdict is shown as secondary text. | PO-009 v1 matches the quote, so the rule alone says "Eligible for auto-clear", which contradicts "start in manual review". |
+| **Low-confidence cut-off of 0.90** (price confidence) for scans, used only to decide whether the draft must say "check the original scan first". | The assignment asks for that advice on low-confidence scans without defining "low". No rule uses confidence. |
+| **Rules are scored on PO-001 to PO-008 only.** PO-009 has no verified outcome and is excluded. | As the assignment specifies. The outcomes stay on the server and never reach the browser. |
+| **Operators cannot edit PO fields.** | The data is supplied. The review note is where the operator records what they verified or learned. |
+| **LLM: Groq, `openai/gpt-oss-20b`**, overridable with `GROQ_MODEL`. The key stays server-side. | The assignment allows any provider with your own key. Model names are retired over time, so the model is configurable. |
+
 ## Deployment
 
 Set `GROQ_API_KEY` as a Sensitive environment variable on Vercel before the deploy that needs it, and turn Deployment Protection off so the link opens without sign-in.
