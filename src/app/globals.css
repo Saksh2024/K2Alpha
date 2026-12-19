@@ -158,6 +158,27 @@ button:focus-visible, .row:focus-visible, textarea:focus-visible { outline: 2px 
   margin-top: 12px;
 }
 .demo .btns { margin: 8px 0 4px; }
+.queue-state { font-size: 13px; margin-top: 6px; }
+.replayed {
+  margin-top: 8px;
+  border: 1px solid #c5ccd9;
+  background: #f7f8fb;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.replayed ul { list-style: none; margin-top: 4px; color: var(--muted); }
+.panel-label {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.note.stale { background: var(--warn-bg); color: var(--warn-fg); }
+.stale-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.stale-row button { white-space: nowrap; }
 .log { list-style: none; font-size: 12px; color: var(--muted); margin-top: 6px; }
 
 .blocked {

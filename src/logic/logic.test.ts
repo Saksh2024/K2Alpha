@@ -128,6 +128,27 @@ test("low-confidence scan means a scan under 0.90 price confidence", () => {
   );
 });
 
+test("v1 cannot be approved while a known v2 is still waiting to be delivered", () => {
+  const q = buildQueue(v1);
+  const r = approve(q, po("PO-009", 1), { pending: [po("PO-009", 2)] });
+  assert.equal(r.ok, false);
+  if (!r.ok && r.error === "newer-version-pending") {
+    assert.equal(r.pending.version, 2);
+    assert.deepEqual(r.diff, [{ field: "qty", from: 10, to: 12 }]);
+  } else assert.fail("expected newer-version-pending");
+});
+
+test("a pending delivery for another PO, or an older one, does not block", () => {
+  const q = buildQueue(v1);
+  assert.equal(approve(q, po("PO-001"), { pending: [po("PO-009", 2)] }).ok, true);
+  assert.equal(approve(q, po("PO-009", 1), { pending: [po("PO-009", 1)] }).ok, true);
+});
+
+test("once v2 is delivered nothing is pending and v2 can be approved", () => {
+  const q = applyDelivery(buildQueue(v1), po("PO-009", 2));
+  assert.equal(approve(q, po("PO-009", 2), { pending: [] }).ok, true);
+});
+
 test("diffVersions lists only changed fields", () => {
   assert.deepEqual(diffVersions(po("PO-009", 1), po("PO-009", 1)), []);
 });

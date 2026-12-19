@@ -38,6 +38,12 @@ export function diffVersions(from: PO, to: PO): FieldDiff[] {
 export const MIN_REASON_LENGTH = 5;
 
 export interface ApproveOptions {
+  /**
+   * Deliveries the app already knows about but has not applied to the queue yet
+   * (for example the simulated v2 waiting behind the "Deliver v2" button).
+   * A known higher version blocks approval of the lower one.
+   */
+  pending?: PO[];
   /** True when approving over a Needs-review recommendation or a manual hold. */
   reasonRequired?: boolean;
   reason?: string;
@@ -52,6 +58,7 @@ export interface ApproveOptions {
 export type ApproveResult =
   | { ok: true; approved: PO; reason?: string }
   | { ok: false; error: "unknown-po" }
+  | { ok: false; error: "newer-version-pending"; pending: PO; diff: FieldDiff[]; snapshot: PO }
   | { ok: false; error: "reason-required" }
   | { ok: false; error: "confirmation-required" }
   | { ok: false; error: "stale-version"; viewed: number; current: PO; diff: FieldDiff[]; snapshot: PO };
@@ -62,7 +69,8 @@ export type ApproveResult =
  * version, the approval is rejected and the diff is returned. This check is the
  * safeguard; disabling a button in the UI is not.
  *
- * The version check comes first. A PO that needs review then requires the operator's
+ * The version check comes first, then a check for a newer version the app already knows about
+ * but has not delivered yet (`pending`). A PO that needs review then requires the operator's
  * confirmation that the follow-up step is done (`confirmationRequired`). Finally, if
  * `reasonRequired`, a written reason of at least MIN_REASON_LENGTH characters is needed.
  */
@@ -78,6 +86,12 @@ export function approve(queue: Queue, viewed: PO, options: ApproveOptions = {}):
       diff: diffVersions(viewed, current),
       snapshot: viewed,
     };
+  }
+  const newer = (options.pending ?? [])
+    .filter((p) => p.id === viewed.id && p.version > current.version)
+    .sort((a, b) => b.version - a.version)[0];
+  if (newer) {
+    return { ok: false, error: "newer-version-pending", pending: newer, diff: diffVersions(viewed, newer), snapshot: viewed };
   }
   if (options.confirmationRequired && !options.confirmed) {
     return { ok: false, error: "confirmation-required" };

@@ -23,7 +23,8 @@ interface Props {
   rules: RuleSummary[];
 }
 
-type Blocked = { snapshotVersion: number; current: PO; diff: FieldDiff[] };
+/** `newer` is the higher version. `delivered` is false when it is still waiting behind the Deliver button. */
+type Blocked = { snapshotVersion: number; newer: PO; diff: FieldDiff[]; delivered: boolean };
 type Draft =
   | { status: "idle" }
   | { status: "loading" }
@@ -53,6 +54,9 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
   const [draft, setDraft] = useState<Draft>({ status: "idle" });
   const [log, setLog] = useState<string[]>([]);
 
+  /** Higher versions the app already knows about but has not delivered yet. They block approving the lower version. */
+  const pending = deliveries.filter((d) => queue[d.id] && d.version > queue[d.id].version);
+
   const rows = Object.values(queue).sort((a, b) => a.id.localeCompare(b.id));
 
   function open(po: PO) {
@@ -81,6 +85,7 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
   function tryApprove(withReason?: string) {
     if (!viewed) return;
     const result = approve(queue, viewed, {
+      pending,
       reasonRequired: overrideNeeded,
       reason: withReason,
       confirmationRequired: needsReview,
@@ -94,7 +99,10 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
       setReason("");
     } else if (result.error === "stale-version") {
       setAskReason(false);
-      setBlocked({ snapshotVersion: result.viewed, current: result.current, diff: result.diff });
+      setBlocked({ snapshotVersion: result.viewed, newer: result.current, diff: result.diff, delivered: true });
+    } else if (result.error === "newer-version-pending") {
+      setAskReason(false);
+      setBlocked({ snapshotVersion: result.snapshot.version, newer: result.pending, diff: result.diff, delivered: false });
     } else if (result.error === "confirmation-required") {
       setAskReason(false);
       setNeedConfirm(true);
@@ -191,11 +199,23 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
             <p className="empty">Select a PO from the queue to compare it with the quote.</p>
           ) : (
             <>
+              <p className="panel-label">PO details · snapshot of v{viewed.version}</p>
               <div className="detail-head">
                 <h2>{viewed.id}</h2>
                 <span className="tag big">Version {viewed.version}</span>
                 <span className="tag big">{viewed.source}</span>
               </div>
+              {queue[viewed.id] && queue[viewed.id].version > viewed.version && (
+                <div className="note stale stale-row">
+                  <span>
+                    A newer version has been delivered: the queue now holds v{queue[viewed.id].version} of {viewed.id}.
+                    This view still shows v{viewed.version} and does not refresh by itself.
+                  </span>
+                  <button className="primary" onClick={() => open(queue[viewed.id])}>
+                    Open v{queue[viewed.id].version}
+                  </button>
+                </div>
+              )}
 
               <div className={`verdict ${verdict.recommendation === "Needs review" ? "warn" : "ok"}`}>
                 <strong>{verdict.recommendation}</strong>
@@ -237,13 +257,30 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
 
               {viewed.id === "PO-009" && latestDelivery && v1Replay && (
                 <div className="demo">
-                  <strong>Correction demo</strong>
+                  <strong>Buyer deliveries (simulated)</strong>
                   <div className="btns">
                     <button onClick={() => deliver(latestDelivery, `Deliver v${latestDelivery.version}`)}>
                       Deliver v{latestDelivery.version}
                     </button>
-                    <button onClick={() => deliver(v1Replay, "Replay v1 delivery")}>Replay v1 delivery</button>
+                    <button
+                      onClick={() => {
+                        deliver(v1Replay, "Replay v1 delivery");
+                        open(v1Replay); // show the replayed v1 numbers in the details panel; the queue is unaffected
+                      }}
+                    >
+                      Replay v1 delivery
+                    </button>
                   </div>
+                  <p className="queue-state">
+                    Queue holds 1 entry for PO-009: <strong>v{queue["PO-009"].version}</strong> (current)
+                    {pending.some((p) => p.id === "PO-009") && (
+                      <>
+                        {" "}
+                        · v{Math.max(...pending.filter((p) => p.id === "PO-009").map((p) => p.version))} is waiting to
+                        be delivered. Approving v{queue["PO-009"].version} is blocked until it is delivered and reviewed.
+                      </>
+                    )}
+                  </p>
                   {log.length > 0 && (
                     <ul className="log">
                       {log.map((l, i) => (
@@ -349,8 +386,9 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
               {blocked && (
                 <div className="blocked" role="alert">
                   <strong>
-                    Approval blocked: you are viewing v{blocked.snapshotVersion}, but v{blocked.current.version} is
-                    current.
+                    {blocked.delivered
+                      ? `Approval blocked: you are viewing v${blocked.snapshotVersion}, but v${blocked.newer.version} is current.`
+                      : `Approval blocked: v${blocked.newer.version} of ${blocked.newer.id} is waiting to be delivered. Do not approve v${blocked.snapshotVersion}.`}
                   </strong>
                   <ul>
                     {blocked.diff.map((d) => (
@@ -359,9 +397,21 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
                       </li>
                     ))}
                   </ul>
-                  <button className="primary" onClick={() => open(blocked.current)}>
-                    Open v{blocked.current.version}
-                  </button>
+                  {blocked.delivered ? (
+                    <button className="primary" onClick={() => open(blocked.newer)}>
+                      Open v{blocked.newer.version}
+                    </button>
+                  ) : (
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        deliver(blocked.newer, `Deliver v${blocked.newer.version}`);
+                        setBlocked(null);
+                      }}
+                    >
+                      Deliver v{blocked.newer.version}
+                    </button>
+                  )}
                 </div>
               )}
 
