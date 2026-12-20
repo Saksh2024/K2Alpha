@@ -49,7 +49,7 @@ The cost: no scan is ever auto-cleared, so scans always take a human check. That
 
 1. Draft follow-up is available on any Needs-review PO. The note names the fields that differ and says what to do next. For a digital mismatch it says to contact the buyer. For a low-confidence scan (price confidence below 0.90) it also says to check the original scan before contacting the buyer.
 2. The operator confirms the follow-up is done: "I checked the original scan" (scans), "I confirmed the discrepancy with the buyer" (digital; unlocks once a draft has been requested), or "I completed the manual review" (PO-009).
-3. Approve then asks for a short review note recording what was found.
+3. For a digital mismatch only, Approve then asks for a short review note on what the buyer confirmed (at least 3 words and 15 characters). Scans, the held PO-009 and cleared POs need no note.
 
 The confirmation and the note are enforced in `approve()` in `src/logic/versions.ts`, not only by disabled buttons. The 0.90 low-confidence cut-off only changes the draft wording. No rule uses confidence.
 
@@ -61,7 +61,7 @@ PO-009 v1 starts in manual review. Open it, click **Deliver v2**, then try to ap
 - `approve()` compares the version the operator is viewing with the current version. The check runs before any other approval check.
 - A higher version the app already knows about but has not yet delivered (the v2 behind the "Deliver v2" button) also blocks approving v1, so the lower version cannot be approved by mistake before the correction is delivered.
 - **Replay v1 delivery** is ignored by the queue, which still holds v2. The details panel shows the replayed v1 on its own, read-only, with a notice and **Open v2**. Approve and Draft follow-up are not offered on it. **Open v2** shows v2 alone. What changed between the versions is shown by the blocked-approval message (Quantity 10 → 12), which is the part the assignment asks for.
-- The general rule "only the version on screen, and only if it is the current one, can be approved" is a design decision. The assignment only requires blocking v1 once v2 exists.
+- Only the current version can be approved. The assignment only requires blocking v1 once v2 exists, so blocking v1 while a known v2 is still undelivered is a design decision.
 - The open view is a snapshot and never refreshes by itself.
 
 ## Draft follow-up
@@ -78,14 +78,14 @@ The assignment specifies the four parts. These are the choices I made where it w
 
 | Decision | Why |
 |---|---|
-| **Approve is gated** on a Needs-review PO: the operator ticks a confirmation, then writes a short review note. Both are enforced in `approve()`, not just by disabled buttons. | Without it, one click approves a PO with a visible mismatch and places a wrong order. The note records what was checked. |
+| **Approve is gated** on a Needs-review PO: the operator ticks a confirmation first. A digital mismatch also needs a short review note (at least 3 words and 15 characters) on what the buyer confirmed. Both are enforced in `approve()`, not just by disabled buttons. | Without it, one click approves a PO with a visible mismatch and places a wrong order. The note records the buyer's answer. Scans and the held PO-009 have no buyer to quote, so they need only the tick. |
 | **Draft follow-up is available at any time** on a Needs-review PO. For a digital mismatch the confirmation unlocks only after a draft has been requested (or the draft failed). | The assignment makes the draft the review aid. The failure case must not lock the operator out. |
-| **A known higher version blocks approving the lower one**, even before the "Deliver v2" button is pressed. Only the version on screen, and only if it is current, can be approved. | An operator must not approve v1 by mistake while a correction is waiting. The assignment only requires the block once v2 has been delivered. |
+| **A known higher version blocks approving the lower one**, even before the "Deliver v2" button is pressed. Only the current version can be approved. | An operator must not approve v1 by mistake while a correction is waiting. The assignment only requires the block once v2 has been delivered. |
 | **Deliver v2 is disabled once v2 is in the queue.** Replay v1 stays available. | Delivering the same version twice does nothing, so an active button only invites confusion. |
 | **A held PO leads with an "In manual review" banner**; the rule recommendation and reason sit as a small line under the PO title. | PO-009 v1 matches the quote, so the rule alone says "Eligible for auto-clear", which contradicts "start in manual review". The assignment still asks to show the recommendation, so it stays visible without competing with the hold. |
 | **Low-confidence cut-off of 0.90** (price confidence) for scans, used only to decide whether the draft must say "check the original scan first". | The assignment asks for that advice on low-confidence scans without defining "low". No rule uses confidence. |
 | **Rules are scored on PO-001 to PO-008 only.** PO-009 has no verified outcome and is excluded. | As the assignment specifies. The outcomes stay on the server and never reach the browser. |
-| **Operators cannot edit PO fields.** | The data is supplied. The review note is where the operator records what they verified or learned. |
+| **Operators cannot edit PO fields.** | The data is supplied. Corrections come from the buyer as a new version. |
 | **LLM: Groq, `openai/gpt-oss-20b`**, overridable with `GROQ_MODEL`. The key stays server-side. | The assignment allows any provider with your own key. Model names are retired over time, so the model is configurable. |
 
 ## Deployment

@@ -34,8 +34,14 @@ export function diffVersions(from: PO, to: PO): FieldDiff[] {
   }));
 }
 
-/** An override (approving a PO the rule did not clear) must carry at least this much explanation. */
-export const MIN_REASON_LENGTH = 5;
+/** A required review note must be a real sentence: not "ok" and not "xxxxx". */
+export const MIN_REASON_LENGTH = 15;
+export const MIN_REASON_WORDS = 3;
+
+export function isValidReason(text: string | undefined): boolean {
+  const t = text?.trim() ?? "";
+  return t.length >= MIN_REASON_LENGTH && t.split(/\s+/).length >= MIN_REASON_WORDS;
+}
 
 export interface ApproveOptions {
   /**
@@ -72,7 +78,7 @@ export type ApproveResult =
  * The version check comes first, then a check for a newer version the app already knows about
  * but has not delivered yet (`pending`). A PO that needs review then requires the operator's
  * confirmation that the follow-up step is done (`confirmationRequired`). Finally, if
- * `reasonRequired`, a written reason of at least MIN_REASON_LENGTH characters is needed.
+ * `reasonRequired`, a written reason (see isValidReason) is needed.
  */
 export function approve(queue: Queue, viewed: PO, options: ApproveOptions = {}): ApproveResult {
   const current = queue[viewed.id];
@@ -97,7 +103,7 @@ export function approve(queue: Queue, viewed: PO, options: ApproveOptions = {}):
     return { ok: false, error: "confirmation-required" };
   }
   const reason = options.reason?.trim();
-  if (options.reasonRequired && (!reason || reason.length < MIN_REASON_LENGTH)) {
+  if (options.reasonRequired && !isValidReason(reason)) {
     return { ok: false, error: "reason-required" };
   }
   return { ok: true, approved: current, ...(reason ? { reason } : {}) };

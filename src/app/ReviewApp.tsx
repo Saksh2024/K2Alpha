@@ -3,7 +3,16 @@
 import { useState } from "react";
 import { isLowConfidenceScan, recommend } from "@/logic/rules";
 import type { PO, Quote } from "@/logic/types";
-import { applyDelivery, approve, buildQueue, MIN_REASON_LENGTH, type FieldDiff, type Queue } from "@/logic/versions";
+import {
+  applyDelivery,
+  approve,
+  buildQueue,
+  isValidReason,
+  MIN_REASON_LENGTH,
+  MIN_REASON_WORDS,
+  type FieldDiff,
+  type Queue,
+} from "@/logic/versions";
 
 export interface RuleSummary {
   id: string;
@@ -142,8 +151,8 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
   /** A digital mismatch needs a buyer follow-up, so its confirmation unlocks only after a draft was requested. */
   const followUpFirst = viewed ? needsReview && viewed.source === "Digital" && !isHeld : false;
   const draftAttempted = draft.status === "ok" || draft.status === "error"; // a failed draft must not lock the review
-  /** Approving something the rule did not clear is an override and needs a written reason. */
-  const overrideNeeded = needsReview;
+  /** A digital mismatch needs a buyer follow-up, so approving it needs a note on what the buyer said. */
+  const overrideNeeded = followUpFirst;
   const approval = viewed && approved[viewed.id]?.version === viewed.version ? approved[viewed.id] : null;
   const isApproved = approval !== null;
   const v1Replay = initialPOs.find((p) => p.id === "PO-009");
@@ -372,24 +381,26 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
               {askReason && !isApproved && (
                 <div className="reason">
                   <label>
-                    Review note: what did you find, and why are you approving it?
+                    Review note: what did the buyer confirm, and why are you approving it?
                     <textarea
                       autoFocus
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
                       rows={3}
-                      placeholder={
-                        viewed.source === "Scan"
-                          ? "e.g. Checked the original scan: SKU, qty and price match the quote"
-                          : "e.g. Buyer confirmed the corrected price by email"
-                      }
+                      placeholder="e.g. Buyer confirmed the corrected price by email"
                     />
                   </label>
+                  {!isValidReason(reason) && (
+                    <p className="muted small">
+                      Write at least {MIN_REASON_WORDS} words ({MIN_REASON_LENGTH} characters) so the note says what the
+                      buyer confirmed.
+                    </p>
+                  )}
                   <div className="btns">
                     <button
                       className="primary"
                       onClick={() => tryApprove(reason)}
-                      disabled={reason.trim().length < MIN_REASON_LENGTH}
+                      disabled={!isValidReason(reason)}
                     >
                       Confirm approval
                     </button>

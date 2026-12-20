@@ -86,12 +86,16 @@ test("approving the current version succeeds; unknown PO is rejected", () => {
   assert.deepEqual(approve(q, { ...po("PO-009", 2), id: "PO-999" }), { ok: false, error: "unknown-po" });
 });
 
-test("overriding a Needs-review PO needs a written reason", () => {
+test("a digital mismatch needs a written review note when one is required", () => {
   const q = buildQueue(v1);
   const po2 = po("PO-002");
   assert.deepEqual(approve(q, po2, { reasonRequired: true }), { ok: false, error: "reason-required" });
   assert.deepEqual(approve(q, po2, { reasonRequired: true, reason: "   " }), { ok: false, error: "reason-required" });
   assert.deepEqual(approve(q, po2, { reasonRequired: true, reason: "ok" }), { ok: false, error: "reason-required" });
+  // Long enough but one word, or several words but too short: both are filler.
+  assert.deepEqual(approve(q, po2, { reasonRequired: true, reason: "confirmedconfirmed" }), { ok: false, error: "reason-required" });
+  assert.deepEqual(approve(q, po2, { reasonRequired: true, reason: "confirm" }), { ok: false, error: "reason-required" });
+  assert.deepEqual(approve(q, po2, { reasonRequired: true, reason: "a b c d" }), { ok: false, error: "reason-required" });
   const ok = approve(q, po2, { reasonRequired: true, reason: "  Buyer confirmed 1350 by email  " });
   assert.equal(ok.ok, true);
   if (ok.ok) assert.equal(ok.reason, "Buyer confirmed 1350 by email");
