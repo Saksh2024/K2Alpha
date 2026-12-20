@@ -86,28 +86,24 @@ test("approving the current version succeeds; unknown PO is rejected", () => {
   assert.deepEqual(approve(q, { ...po("PO-009", 2), id: "PO-999" }), { ok: false, error: "unknown-po" });
 });
 
-test("a digital mismatch needs a written review note when one is required", () => {
+test("a digital mismatch needs one of the fixed buyer outcomes", () => {
   const q = buildQueue(v1);
   const po2 = po("PO-002");
-  assert.deepEqual(approve(q, po2, { reasonRequired: true }), { ok: false, error: "reason-required" });
-  assert.deepEqual(approve(q, po2, { reasonRequired: true, reason: "   " }), { ok: false, error: "reason-required" });
-  assert.deepEqual(approve(q, po2, { reasonRequired: true, reason: "ok" }), { ok: false, error: "reason-required" });
-  // Long enough but one word, or several words but too short: both are filler.
-  assert.deepEqual(approve(q, po2, { reasonRequired: true, reason: "confirmedconfirmed" }), { ok: false, error: "reason-required" });
-  assert.deepEqual(approve(q, po2, { reasonRequired: true, reason: "confirm" }), { ok: false, error: "reason-required" });
-  assert.deepEqual(approve(q, po2, { reasonRequired: true, reason: "a b c d" }), { ok: false, error: "reason-required" });
-  const ok = approve(q, po2, { reasonRequired: true, reason: "  Buyer confirmed 1350 by email  " });
+  assert.deepEqual(approve(q, po2, { outcomeRequired: true }), { ok: false, error: "outcome-required" });
+  assert.deepEqual(approve(q, po2, { outcomeRequired: true, outcome: "" }), { ok: false, error: "outcome-required" });
+  assert.deepEqual(approve(q, po2, { outcomeRequired: true, outcome: "asdf qwer zxcv" }), { ok: false, error: "outcome-required" });
+  const ok = approve(q, po2, { outcomeRequired: true, outcome: "confirmed-as-sent" });
   assert.equal(ok.ok, true);
-  if (ok.ok) assert.equal(ok.reason, "Buyer confirmed 1350 by email");
+  if (ok.ok) assert.equal(ok.outcome, "confirmed-as-sent");
 });
 
-test("a clean PO approves without a reason", () => {
+test("a clean PO approves without an outcome", () => {
   assert.equal(approve(buildQueue(v1), po("PO-001")).ok, true);
 });
 
-test("a stale version is blocked before the reason is even checked", () => {
+test("a stale version is blocked before the outcome is even checked", () => {
   const q = applyDelivery(buildQueue(v1), po("PO-009", 2));
-  const r = approve(q, po("PO-009", 1), { reasonRequired: true, reason: "a perfectly good reason" });
+  const r = approve(q, po("PO-009", 1), { outcomeRequired: true, outcome: "confirmed-as-sent" });
   assert.equal(r.ok === false && r.error, "stale-version");
 });
 

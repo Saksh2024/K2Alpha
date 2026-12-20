@@ -195,16 +195,9 @@ button:focus-visible, .row:focus-visible, textarea:focus-visible { outline: 2px 
 .check input { width: 16px; height: 16px; }
 .check.locked { opacity: 0.55; cursor: not-allowed; }
 .check.locked input { cursor: not-allowed; }
-
-.reason {
-  margin-top: 10px;
-  border: 1px solid #c5ccd9;
-  border-radius: 8px;
-  padding: 10px 12px;
-  background: #fafbfd;
-}
-.reason label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 13px; }
-.reason .btns { margin-bottom: 0; }
+.outcome { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; font-weight: 600; font-size: 13px; max-width: 360px; }
+.outcome.locked { opacity: 0.55; }
+.outcome select { font: inherit; font-weight: 400; padding: 7px 8px; border: 1px solid #c5ccd9; border-radius: 8px; background: #fff; }
 
 .draft { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; font-weight: 600; font-size: 13px; }
 textarea {

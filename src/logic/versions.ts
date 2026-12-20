@@ -34,13 +34,19 @@ export function diffVersions(from: PO, to: PO): FieldDiff[] {
   }));
 }
 
-/** A required review note must be a real sentence: not "ok" and not "xxxxx". */
-export const MIN_REASON_LENGTH = 15;
-export const MIN_REASON_WORDS = 3;
+/**
+ * What the buyer said when the operator followed up on a digital mismatch. A fixed list, not free text,
+ * so the record can't be filler.
+ */
+export const BUYER_OUTCOMES = {
+  "confirmed-as-sent": "Buyer confirmed the PO as sent is correct",
+  "agreed-to-quote": "Buyer agreed to the quote terms",
+  "resolved-other": "Resolved with the buyer another way",
+} as const;
+export type BuyerOutcome = keyof typeof BUYER_OUTCOMES;
 
-export function isValidReason(text: string | undefined): boolean {
-  const t = text?.trim() ?? "";
-  return t.length >= MIN_REASON_LENGTH && t.split(/\s+/).length >= MIN_REASON_WORDS;
+export function isBuyerOutcome(v: string | undefined): v is BuyerOutcome {
+  return v !== undefined && Object.hasOwn(BUYER_OUTCOMES, v);
 }
 
 export interface ApproveOptions {
@@ -50,9 +56,9 @@ export interface ApproveOptions {
    * A known higher version blocks approval of the lower one.
    */
   pending?: PO[];
-  /** True when approving over a Needs-review recommendation or a manual hold. */
-  reasonRequired?: boolean;
-  reason?: string;
+  /** True for a digital mismatch: the operator must record what the buyer said. */
+  outcomeRequired?: boolean;
+  outcome?: string;
   /**
    * True for any PO that needs review. The operator must confirm the follow-up step is done
    * (checked the original scan, confirmed the discrepancy with the buyer, or finished manual review).
@@ -62,10 +68,10 @@ export interface ApproveOptions {
 }
 
 export type ApproveResult =
-  | { ok: true; approved: PO; reason?: string }
+  | { ok: true; approved: PO; outcome?: BuyerOutcome }
   | { ok: false; error: "unknown-po" }
   | { ok: false; error: "newer-version-pending"; pending: PO; diff: FieldDiff[]; snapshot: PO }
-  | { ok: false; error: "reason-required" }
+  | { ok: false; error: "outcome-required" }
   | { ok: false; error: "confirmation-required" }
   | { ok: false; error: "stale-version"; viewed: number; current: PO; diff: FieldDiff[]; snapshot: PO };
 
@@ -78,7 +84,7 @@ export type ApproveResult =
  * The version check comes first, then a check for a newer version the app already knows about
  * but has not delivered yet (`pending`). A PO that needs review then requires the operator's
  * confirmation that the follow-up step is done (`confirmationRequired`). Finally, if
- * `reasonRequired`, a written reason (see isValidReason) is needed.
+ * `outcomeRequired`, one of the fixed buyer outcomes must be chosen.
  */
 export function approve(queue: Queue, viewed: PO, options: ApproveOptions = {}): ApproveResult {
   const current = queue[viewed.id];
@@ -102,9 +108,9 @@ export function approve(queue: Queue, viewed: PO, options: ApproveOptions = {}):
   if (options.confirmationRequired && !options.confirmed) {
     return { ok: false, error: "confirmation-required" };
   }
-  const reason = options.reason?.trim();
-  if (options.reasonRequired && !isValidReason(reason)) {
-    return { ok: false, error: "reason-required" };
+  const outcome = isBuyerOutcome(options.outcome) ? options.outcome : undefined;
+  if (options.outcomeRequired && !outcome) {
+    return { ok: false, error: "outcome-required" };
   }
-  return { ok: true, approved: current, ...(reason ? { reason } : {}) };
+  return { ok: true, approved: current, ...(outcome ? { outcome } : {}) };
 }

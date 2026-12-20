@@ -6,10 +6,10 @@ import type { PO, Quote } from "@/logic/types";
 import {
   applyDelivery,
   approve,
+  BUYER_OUTCOMES,
   buildQueue,
-  isValidReason,
-  MIN_REASON_LENGTH,
-  MIN_REASON_WORDS,
+  isBuyerOutcome,
+  type BuyerOutcome,
   type FieldDiff,
   type Queue,
 } from "@/logic/versions";
@@ -54,11 +54,11 @@ const money = (n: number | string, currency: string) =>
 export default function ReviewApp({ initialPOs, deliveries, quote, held, activeRuleLabel, rules }: Props) {
   const [queue, setQueue] = useState<Queue>(() => buildQueue(initialPOs));
   const [viewed, setViewed] = useState<PO | null>(null); // snapshot: never refreshed behind the operator's back
-  const [approved, setApproved] = useState<Record<string, { version: number; reason?: string }>>({});
+  const [approved, setApproved] = useState<Record<string, { version: number; outcome?: BuyerOutcome }>>({});
   const [confirmed, setConfirmed] = useState(false); // operator confirms the follow-up step is done
   const [needConfirm, setNeedConfirm] = useState(false); // Approve was clicked before confirming
-  const [askReason, setAskReason] = useState(false);
-  const [reason, setReason] = useState("");
+  const [outcome, setOutcome] = useState(""); // what the buyer said, for a digital mismatch
+  const [needOutcome, setNeedOutcome] = useState(false);
   const [blocked, setBlocked] = useState<Blocked | null>(null);
   const [draft, setDraft] = useState<Draft>({ status: "idle" });
   const [log, setLog] = useState<string[]>([]);
@@ -73,8 +73,8 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
     setViewed(po);
     setReplayShown(false);
     setBlocked(null);
-    setAskReason(false);
-    setReason("");
+    setOutcome("");
+    setNeedOutcome(false);
     setConfirmed(false);
     setNeedConfirm(false);
     setDraft({ status: "idle" });
@@ -92,34 +92,31 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
     ]);
   }
 
-  /** Runs the logic's approve(). Without a reason on an override, the logic asks for one and we show the form. */
-  function tryApprove(withReason?: string) {
+  /** Runs the logic's approve(), which decides whether this version may be approved. */
+  function tryApprove() {
     if (!viewed) return;
     const result = approve(queue, viewed, {
       pending,
-      reasonRequired: overrideNeeded,
-      reason: withReason,
+      outcomeRequired: outcomeNeeded,
+      outcome,
       confirmationRequired: needsReview,
       confirmed,
     });
     setNeedConfirm(false);
+    setNeedOutcome(false);
     if (result.ok) {
-      setApproved((a) => ({ ...a, [viewed.id]: { version: viewed.version, reason: result.reason } }));
+      setApproved((a) => ({ ...a, [viewed.id]: { version: viewed.version, outcome: result.outcome } }));
       setBlocked(null);
-      setAskReason(false);
-      setReason("");
+      setNeedOutcome(false);
     } else if (result.error === "stale-version") {
-      setAskReason(false);
       setBlocked({ snapshotVersion: result.viewed, newer: result.current, diff: result.diff, delivered: true });
     } else if (result.error === "newer-version-pending") {
-      setAskReason(false);
       setBlocked({ snapshotVersion: result.snapshot.version, newer: result.pending, diff: result.diff, delivered: false });
     } else if (result.error === "confirmation-required") {
-      setAskReason(false);
       setNeedConfirm(true);
-    } else if (result.error === "reason-required") {
+    } else if (result.error === "outcome-required") {
       setBlocked(null);
-      setAskReason(true);
+      setNeedOutcome(true);
     }
   }
 
@@ -148,11 +145,8 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
   const isHeld = viewed ? held.includes(viewed.id) : false;
   const needsReview = verdict?.recommendation === "Needs review" || isHeld;
   const lowConfidenceScan = viewed ? isLowConfidenceScan(viewed) : false;
-  /** A digital mismatch needs a buyer follow-up, so its confirmation unlocks only after a draft was requested. */
-  const followUpFirst = viewed ? needsReview && viewed.source === "Digital" && !isHeld : false;
-  const draftAttempted = draft.status === "ok" || draft.status === "error"; // a failed draft must not lock the review
-  /** A digital mismatch needs a buyer follow-up, so approving it needs a note on what the buyer said. */
-  const overrideNeeded = followUpFirst;
+  /** A digital mismatch needs a buyer follow-up, so approving it records what the buyer said. */
+  const outcomeNeeded = viewed ? needsReview && viewed.source === "Digital" && !isHeld : false;
   const approval = viewed && approved[viewed.id]?.version === viewed.version ? approved[viewed.id] : null;
   const isApproved = approval !== null;
   const v1Replay = initialPOs.find((p) => p.id === "PO-009");
@@ -328,28 +322,42 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
                       ? "Open the original scan (outside this app) and compare its SKU, quantity and price with the extracted values and the quote."
                       : isHeld
                         ? "This PO is held for manual review."
-                        : "Click Draft follow-up, contact the buyer about the discrepancy above, then confirm below."}{" "}
+                        : "Contact the buyer about the discrepancy above (Draft follow-up can write the note for you, or follow up your own way), then confirm below."}{" "}
                     Approve unlocks once you confirm.
                   </p>
-                  <label className={`check ${followUpFirst && !draftAttempted ? "locked" : ""}`}>
+                  <label className="check">
                     <input
                       type="checkbox"
                       checked={confirmed}
-                      disabled={followUpFirst && !draftAttempted}
                       onChange={(e) => setConfirmed(e.target.checked)}
                     />
                     {viewed.source === "Scan"
                       ? "I checked the original scan"
                       : isHeld
                         ? "I completed the manual review"
-                        : "I confirmed the discrepancy with the buyer"}
-                    {followUpFirst && !draftAttempted && <span className="muted small"> (draft a follow-up first)</span>}
+                        : "I followed up with the buyer"}
                   </label>
+                  {outcomeNeeded && (
+                    <label className={`outcome ${!confirmed ? "locked" : ""}`}>
+                      What did the buyer say?
+                      <select value={outcome} disabled={!confirmed} onChange={(e) => setOutcome(e.target.value)}>
+                        <option value="">Select an answer…</option>
+                        {Object.entries(BUYER_OUTCOMES).map(([k, label]) => (
+                          <option key={k} value={k}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {needOutcome && !isBuyerOutcome(outcome) && (
+                    <p className="need-confirm" role="alert">
+                      Choose what the buyer said before approving.
+                    </p>
+                  )}
                   {needConfirm && (
                     <p className="need-confirm" role="alert">
-                      {followUpFirst && !draftAttempted
-                        ? "Draft a follow-up and contact the buyer first, then tick the box."
-                        : "Tick the box above before approving."}
+                      Tick the box above before approving.
                     </p>
                   )}
                 </div>
@@ -357,12 +365,8 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
 
               {!replayView && (
                 <div className="btns">
-                  <button className="primary" onClick={() => tryApprove()} disabled={isApproved || askReason}>
-                    {isApproved
-                      ? `Approved v${viewed.version}`
-                      : overrideNeeded
-                        ? `Approve v${viewed.version}…`
-                        : `Approve v${viewed.version}`}
+                  <button className="primary" onClick={() => tryApprove()} disabled={isApproved}>
+                    {isApproved ? `Approved v${viewed.version}` : `Approve v${viewed.version}`}
                   </button>
                   {needsReview && (
                     <button onClick={requestDraft} disabled={draft.status === "loading"}>
@@ -372,48 +376,10 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
                 </div>
               )}
 
-              {approval?.reason && (
+              {approval?.outcome && (
                 <p className="note">
-                  <strong>Approved. Review note:</strong> {approval.reason}
+                  <strong>Approved. Buyer&apos;s answer:</strong> {BUYER_OUTCOMES[approval.outcome]}
                 </p>
-              )}
-
-              {askReason && !isApproved && (
-                <div className="reason">
-                  <label>
-                    Review note: what did the buyer confirm, and why are you approving it?
-                    <textarea
-                      autoFocus
-                      value={reason}
-                      onChange={(e) => setReason(e.target.value)}
-                      rows={3}
-                      placeholder="e.g. Buyer confirmed the corrected price by email"
-                    />
-                  </label>
-                  {!isValidReason(reason) && (
-                    <p className="muted small">
-                      Write at least {MIN_REASON_WORDS} words ({MIN_REASON_LENGTH} characters) so the note says what the
-                      buyer confirmed.
-                    </p>
-                  )}
-                  <div className="btns">
-                    <button
-                      className="primary"
-                      onClick={() => tryApprove(reason)}
-                      disabled={!isValidReason(reason)}
-                    >
-                      Confirm approval
-                    </button>
-                    <button
-                      onClick={() => {
-                        setAskReason(false);
-                        setReason("");
-                      }}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
               )}
 
               {blocked && (

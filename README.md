@@ -48,10 +48,10 @@ The cost: no scan is ever auto-cleared, so scans always take a human check. That
 "Needs review" is the rule's label. Approve is the final step, after the operator has cross-checked the PO:
 
 1. Draft follow-up is available on any Needs-review PO. The note names the fields that differ and says what to do next. For a digital mismatch it says to contact the buyer. For a low-confidence scan (price confidence below 0.90) it also says to check the original scan before contacting the buyer.
-2. The operator confirms the follow-up is done: "I checked the original scan" (scans), "I confirmed the discrepancy with the buyer" (digital; unlocks once a draft has been requested), or "I completed the manual review" (PO-009).
-3. For a digital mismatch only, Approve then asks for a short review note on what the buyer confirmed (at least 3 words and 15 characters). Scans, the held PO-009 and cleared POs need no note.
+2. The operator confirms the follow-up is done: "I checked the original scan" (scans), "I followed up with the buyer" (digital), or "I completed the manual review" (PO-009).
+3. For a digital mismatch only, the operator then picks what the buyer said from a short fixed list ("Buyer confirmed the PO as sent is correct", "Buyer agreed to the quote terms", "Resolved with the buyer another way"). It is a list, not free text, so it cannot be filler. The operator may follow up with the draft or in their own way. Scans, the held PO-009 and cleared POs need no outcome.
 
-The confirmation and the note are enforced in `approve()` in `src/logic/versions.ts`, not only by disabled buttons. The 0.90 low-confidence cut-off only changes the draft wording. No rule uses confidence.
+The confirmation and the outcome are enforced in `approve()` in `src/logic/versions.ts`, not only by disabled buttons. The 0.90 low-confidence cut-off only changes the draft wording. No rule uses confidence.
 
 ## PO-009 correction
 
@@ -66,11 +66,11 @@ PO-009 v1 starts in manual review. Open it, click **Deliver v2**, then try to ap
 
 ## Draft follow-up
 
-`POST /api/draft` takes the PO and the quote, rebuilds those fields from a whitelist, adds the rule's reason and the list of differing fields, and calls Groq server-side. The result goes into an editable text box. Any failure (missing key, network, model error) returns an error and the UI shows "Draft unavailable". The review keeps working, and the confirmation unlocks anyway so the operator is not blocked by a model outage.
+`POST /api/draft` takes the PO and the quote, rebuilds those fields from a whitelist, adds the rule's reason and the list of differing fields, and calls Groq server-side. The result goes into an editable text box. Any failure (missing key, network, model error) returns an error and the UI shows "Draft unavailable". The review keeps working, because the draft is optional and nothing waits on it.
 
 ## State
 
-PO state (queue, approvals, review notes) is held in the browser and resets on refresh, as the assignment allows. The approve step does not call any backend.
+PO state (queue, approvals, buyer answers) is held in the browser and resets on refresh, as the assignment allows. The approve step does not call any backend.
 
 ## Design decisions beyond the assignment
 
@@ -78,8 +78,8 @@ The assignment specifies the four parts. These are the choices I made where it w
 
 | Decision | Why |
 |---|---|
-| **Approve is gated** on a Needs-review PO: the operator ticks a confirmation first. A digital mismatch also needs a short review note (at least 3 words and 15 characters) on what the buyer confirmed. Both are enforced in `approve()`, not just by disabled buttons. | Without it, one click approves a PO with a visible mismatch and places a wrong order. The note records the buyer's answer. Scans and the held PO-009 have no buyer to quote, so they need only the tick. |
-| **Draft follow-up is available at any time** on a Needs-review PO. For a digital mismatch the confirmation unlocks only after a draft has been requested (or the draft failed). | The assignment makes the draft the review aid. The failure case must not lock the operator out. |
+| **Approve is gated** on a Needs-review PO: the operator ticks a confirmation first. A digital mismatch also needs the buyer's answer chosen from a fixed list (no free text). Both are enforced in `approve()`, not just by disabled buttons. | Without it, one click approves a PO with a visible mismatch and places a wrong order. The list records the buyer's answer without allowing filler. Scans and the held PO-009 have no buyer to quote, so they need only the tick. |
+| **Draft follow-up is available at any time** on a Needs-review PO. It is an aid, not a required step: the operator may follow up with the buyer in their own way. | The assignment only says the operator can click Draft follow-up. |
 | **A known higher version blocks approving the lower one**, even before the "Deliver v2" button is pressed. Only the current version can be approved. | An operator must not approve v1 by mistake while a correction is waiting. The assignment only requires the block once v2 has been delivered. |
 | **Deliver v2 is disabled once v2 is in the queue.** Replay v1 stays available. | Delivering the same version twice does nothing, so an active button only invites confusion. |
 | **A held PO leads with an "In manual review" banner**; the rule recommendation and reason sit as a small line under the PO title. | PO-009 v1 matches the quote, so the rule alone says "Eligible for auto-clear", which contradicts "start in manual review". The assignment still asks to show the recommendation, so it stays visible without competing with the hold. |
