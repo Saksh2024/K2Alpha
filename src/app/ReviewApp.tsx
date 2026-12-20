@@ -211,6 +211,11 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
                 <span className="tag big">Version {viewed.version}</span>
                 <span className="tag big">{viewed.source}</span>
               </div>
+              {isHeld && (
+                <p className="rule-note">
+                  Rule recommendation: <strong>{verdict.recommendation}</strong>. {verdict.reason}
+                </p>
+              )}
               {queue[viewed.id] && queue[viewed.id].version > viewed.version && (
                 <div className="note stale stale-row">
                   <span>
