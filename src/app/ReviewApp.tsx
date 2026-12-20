@@ -53,7 +53,7 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
   const [blocked, setBlocked] = useState<Blocked | null>(null);
   const [draft, setDraft] = useState<Draft>({ status: "idle" });
   const [log, setLog] = useState<string[]>([]);
-  const [replayShown, setReplayShown] = useState(false); // the previous version in the split view was just replayed (and ignored)
+  const [replayShown, setReplayShown] = useState(false); // v1 was just replayed (and ignored): show it read-only
 
   /** Higher versions the app already knows about but has not delivered yet. They block approving the lower version. */
   const pending = deliveries.filter((d) => queue[d.id] && d.version > queue[d.id].version);
@@ -131,13 +131,9 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
     }
   }
 
-  /** The version just before the one on screen, if any, for the split view. Only shown when the latest is on screen. */
-  const previous = viewed
-    ? [...initialPOs, ...deliveries]
-        .filter((p) => p.id === viewed.id && p.version < viewed.version)
-        .sort((a, b) => b.version - a.version)[0]
-    : undefined;
-  const isLatestView = viewed ? queue[viewed.id]?.version === viewed.version : false;
+  /** A replayed (ignored) older version is read-only: the only way forward is Open v2. */
+  const latest = viewed ? queue[viewed.id] : undefined;
+  const replayView = replayShown && !!viewed && !!latest && latest.version > viewed.version;
 
   const verdict = viewed ? recommend(viewed, quote) : null;
   const isHeld = viewed ? held.includes(viewed.id) : false;
@@ -218,8 +214,9 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
               {queue[viewed.id] && queue[viewed.id].version > viewed.version && (
                 <div className="note stale stale-row">
                   <span>
-                    A newer version has been delivered: the queue now holds v{queue[viewed.id].version} of {viewed.id}.
-                    This view still shows v{viewed.version} and does not refresh by itself.
+                    {replayView
+                      ? `Replayed v${viewed.version} delivery was ignored. The queue still holds v${queue[viewed.id].version} of ${viewed.id}. This view is read-only.`
+                      : `A newer version has been delivered: the queue now holds v${queue[viewed.id].version} of ${viewed.id}. This view still shows v${viewed.version} and does not refresh by itself.`}
                   </span>
                   <button className="primary" onClick={() => open(queue[viewed.id])}>
                     Open v{queue[viewed.id].version}
@@ -228,13 +225,8 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
               )}
 
               {isHeld ? (
-                // A held PO leads with the hold. The rule's verdict is still shown, but as secondary text.
                 <div className="verdict warn">
                   <strong>In manual review</strong>
-                  <span>The operator is holding this PO for review, whatever the rule says.</span>
-                  <span className="rule-line">
-                    Rule recommendation: <strong>{verdict.recommendation}</strong>. {verdict.reason}
-                  </span>
                 </div>
               ) : (
                 <div className={`verdict ${verdict.recommendation === "Needs review" ? "warn" : "ok"}`}>
@@ -273,52 +265,21 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
                 Source {viewed.source} · price confidence {viewed.confidence}
               </p>
 
-              {previous && isLatestView && (
-                <div className="split">
-                  <p className="panel-label">Version comparison · latest vs previous</p>
-                  <table className="compare">
-                    <thead>
-                      <tr>
-                        <th>Field</th>
-                        <th>
-                          v{previous.version} {replayShown ? "(replayed, ignored)" : "(previous)"}
-                        </th>
-                        <th>v{viewed.version} (latest)</th>
-                        <th>Quote</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <SplitRow label="SKU" prev={previous.sku} cur={viewed.sku} q={quote.sku} />
-                      <SplitRow label="Quantity" prev={previous.qty} cur={viewed.qty} q={quote.qty} />
-                      <SplitRow
-                        label="Unit price"
-                        prev={money(previous.unitPrice, quote.currency)}
-                        cur={money(viewed.unitPrice, quote.currency)}
-                        q={money(quote.unitPrice, quote.currency)}
-                        changed={previous.unitPrice !== viewed.unitPrice}
-                      />
-                    </tbody>
-                  </table>
-                  <p className="muted small">
-                    Highlighted rows changed between v{previous.version} and v{viewed.version}. Approve applies to v
-                    {viewed.version}, the version on screen.
-                  </p>
-                </div>
-              )}
-
               {viewed.id === "PO-009" && latestDelivery && v1Replay && (
                 <div className="demo">
                   <strong>Buyer deliveries (simulated)</strong>
                   <div className="btns">
-                    <button onClick={() => deliver(latestDelivery, `Deliver v${latestDelivery.version}`)}>
+                    <button
+                      onClick={() => deliver(latestDelivery, `Deliver v${latestDelivery.version}`)}
+                      disabled={queue[latestDelivery.id].version >= latestDelivery.version}
+                    >
                       Deliver v{latestDelivery.version}
                     </button>
                     <button
                       onClick={() => {
                         deliver(v1Replay, "Replay v1 delivery"); // ignored by the queue
-                        // Never leave an outdated version on screen: switch to the latest, and show v1 beside it.
-                        const latest = queue[v1Replay.id];
-                        if (viewed && viewed.version !== latest.version) open(latest);
+                        // Show the replayed v1 in the panel (queue unchanged). Approve stays blocked for it.
+                        open(v1Replay);
                         setReplayShown(true);
                       }}
                     >
@@ -345,7 +306,7 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
                 </div>
               )}
 
-              {needsReview && !isApproved && (
+              {needsReview && !isApproved && !replayView && (
                 <div className="manual">
                   <strong>{viewed.source === "Scan" || isHeld ? "Manual review" : "Follow up with the buyer"}</strong>
                   <p>
@@ -380,20 +341,22 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
                 </div>
               )}
 
-              <div className="btns">
-                <button className="primary" onClick={() => tryApprove()} disabled={isApproved || askReason}>
-                  {isApproved
-                    ? `Approved v${viewed.version}`
-                    : overrideNeeded
-                      ? `Approve v${viewed.version}…`
-                      : `Approve v${viewed.version}`}
-                </button>
-                {needsReview && (
-                  <button onClick={requestDraft} disabled={draft.status === "loading"}>
-                    {draft.status === "loading" ? "Drafting…" : "Draft follow-up"}
+              {!replayView && (
+                <div className="btns">
+                  <button className="primary" onClick={() => tryApprove()} disabled={isApproved || askReason}>
+                    {isApproved
+                      ? `Approved v${viewed.version}`
+                      : overrideNeeded
+                        ? `Approve v${viewed.version}…`
+                        : `Approve v${viewed.version}`}
                   </button>
-                )}
-              </div>
+                  {needsReview && (
+                    <button onClick={requestDraft} disabled={draft.status === "loading"}>
+                      {draft.status === "loading" ? "Drafting…" : "Draft follow-up"}
+                    </button>
+                  )}
+                </div>
+              )}
 
               {approval?.reason && (
                 <p className="note">
@@ -519,30 +482,6 @@ export default function ReviewApp({ initialPOs, deliveries, quote, held, activeR
         </table>
       </section>
     </main>
-  );
-}
-
-function SplitRow({
-  label,
-  prev,
-  cur,
-  q,
-  changed,
-}: {
-  label: string;
-  prev: string | number;
-  cur: string | number;
-  q: string | number;
-  changed?: boolean;
-}) {
-  const diff = changed ?? prev !== cur;
-  return (
-    <tr className={diff ? "changed" : ""}>
-      <td>{label}</td>
-      <td>{prev}</td>
-      <td>{cur}</td>
-      <td>{q}</td>
-    </tr>
   );
 }
 

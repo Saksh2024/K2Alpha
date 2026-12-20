@@ -159,8 +159,6 @@ button:focus-visible, .row:focus-visible, textarea:focus-visible { outline: 2px 
   margin-top: 12px;
 }
 .demo .btns { margin: 8px 0 4px; }
-.split { margin-top: 12px; }
-.split tr.changed td { background: var(--warn-bg); color: var(--warn-fg); font-weight: 600; }
 .queue-state { font-size: 13px; margin-top: 6px; }
 .panel-label {
   font-size: 11px;

@@ -60,7 +60,7 @@ PO-009 v1 starts in manual review. Open it, click **Deliver v2**, then try to ap
 - The queue is keyed by PO id. A delivery replaces the current entry only if its version is higher.
 - `approve()` compares the version the operator is viewing with the current version. The check runs before any other approval check.
 - A higher version the app already knows about but has not yet delivered (the v2 behind the "Deliver v2" button) also blocks approving v1, so the lower version cannot be approved by mistake before the correction is delivered.
-- **Replay v1 delivery** is ignored by the queue. The details panel switches to the latest version (v2) and shows a side-by-side comparison of the replayed v1 (marked "replayed, ignored"), the latest v2 and the quote, with changed fields highlighted. An outdated version is never left on screen, so Approve always applies to the version being displayed.
+- **Replay v1 delivery** is ignored by the queue, which still holds v2. The details panel shows the replayed v1 on its own, read-only, with a notice and **Open v2**. Approve and Draft follow-up are not offered on it. **Open v2** shows v2 alone. What changed between the versions is shown by the blocked-approval message (Quantity 10 → 12), which is the part the assignment asks for.
 - The general rule "only the version on screen, and only if it is the current one, can be approved" is a design decision. The assignment only requires blocking v1 once v2 exists.
 - The open view is a snapshot and never refreshes by itself.
 
